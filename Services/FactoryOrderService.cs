@@ -27,9 +27,7 @@ public class FactoryOrderService
         await Task.WhenAll(malirTask, bukhariTask);
 
         return malirTask.Result.Concat(bukhariTask.Result)
-            .Where(o => o.Categories.Any(c =>
-                string.Equals(c, "Unstitched", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(c, "Services", StringComparison.OrdinalIgnoreCase)))
+            .Where(o => o.Items.Any(i => TailoringItems.Matches(i.ProductName, i.ProCat)))
             .OrderByDescending(o => o.CreatedAt)
             .ToList();
     }

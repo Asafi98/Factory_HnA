@@ -56,6 +56,21 @@ public static class Branches
     public const string Bukhari = "bukhari";
 }
 
+// Tailoring work, recognised by category or by name, in both the new format
+// ("OTM - Shirt") and the older ones ("order to make shirt", "Ladies Suit Stitching").
+// A bare "Stitch" mid-name is ready-made stock ("Suit Grey DB Stitch (M)"), so it must lead or end.
+public static class TailoringItems
+{
+    static readonly System.Text.RegularExpressions.Regex NamePattern = new(
+        @"^\s*(\d{4,6}\s+)?(otm|order to make|make to order|stitching)\b|\bstitch(ing)?\s*$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    public static bool Matches(string? name, string? category) =>
+        string.Equals(category, "Unstitched", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(category, "Services", StringComparison.OrdinalIgnoreCase) ||
+        NamePattern.IsMatch(name ?? "");
+}
+
 public class FactoryOrder
 {
     public string BranchKey { get; set; } = "";
