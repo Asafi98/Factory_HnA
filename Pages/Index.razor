@@ -21,7 +21,7 @@
 
 <div class="card" style="padding:12px;margin-bottom:14px">
     <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <input @ref="_searchRef" class="form-control" style="flex:1;min-width:180px" placeholder="Search by customer..." />
+        <input @ref="_searchRef" class="form-control" style="flex:1;min-width:180px" placeholder="Search by customer, phone, order # or book no..." />
         <select class="form-control" style="width:180px" @onchange="e => { BranchFilter = e.Value?.ToString() ?? string.Empty; ApplyFilter(); }">
             <option value="">All Branches</option>
             <option value="malir">Malir Cantt</option>
@@ -55,7 +55,7 @@
                     var rowItems = o.Items.Any() ? o.Items.Where(ItemMatchesStage).ToList() : new List<FactoryOrderItem> { new() { ProductName = "—", FactoryStage = o.FactoryStage } };
                     foreach (var item in rowItems)
                     {
-                        <tr style="@(o.IsOverdue ? "background:rgba(255,60,60,0.08);" : o.IsStuck ? "background:rgba(255,160,40,0.08);" : "")">
+                        <tr @key="(o.BranchKey, o.OrderId, item.OrderItemId)" style="@(o.IsOverdue ? "background:rgba(255,60,60,0.08);" : o.IsStuck ? "background:rgba(255,160,40,0.08);" : "")">
                             @{ var itm = item; }
                             <td>
                                 @StageBadge(itm.FactoryStage)
@@ -100,7 +100,7 @@
                                 <button class="btn btn-ghost btn-sm" @onclick="() => OpenOrder(o)">View</button>
                                 @if (itm.OrderItemId > 0)
                                 {
-                                    <select class="form-control" style="width:140px;padding:4px 6px;font-size:11px;display:inline-block;margin-left:4px"
+                                    <select @key="(itm.FactoryStage, _rowTick)" class="form-control" style="width:140px;padding:4px 6px;font-size:11px;display:inline-block;margin-left:4px"
                                             @onchange="e => UpdateItemStage(o, itm, e.Value?.ToString() ?? string.Empty)">
                                         <option value="" selected="@(string.IsNullOrEmpty(itm.FactoryStage))">— Not Started —</option>
                                         @foreach (var s in FactoryStages.All)
@@ -276,7 +276,7 @@
     List<FactoryStatusHistory> History = new();
     string Search = "", CategoryFilter = "", LocationFilter = "", StageFilter = "", BranchFilter = "", Msg = "";
     bool IsErr, _busy;
-    int _bulkKey;
+    int _bulkKey, _rowTick;
     int? EditingBookNoOrderId;
     string? EditingBookNoBranch;
     string BookNoInput = "";
@@ -328,6 +328,12 @@
         return ValueTask.CompletedTask;
     }
 
+    static bool MatchesSearch(FactoryOrder o, string s) =>
+        o.CustomerName.Contains(s, StringComparison.OrdinalIgnoreCase) ||
+        (o.CustomerPhone ?? "").Contains(s, StringComparison.OrdinalIgnoreCase) ||
+        (o.BookNo ?? "").Contains(s, StringComparison.OrdinalIgnoreCase) ||
+        o.OrderId.ToString() == s.TrimStart('#');
+
     void SetStageFilter(string stage) { StageFilter = stage; ApplyFilter(); }
 
     bool ItemMatchesStage(FactoryOrderItem i) =>
@@ -337,7 +343,7 @@
     void ApplyFilter() => Filtered = AllOrders.Where(o =>
         (o.Items.Any() ? o.Items.Any(ItemMatchesStage)
                        : StageFilter == "" || (StageFilter == "__none" ? string.IsNullOrEmpty(o.FactoryStage) : o.FactoryStage == StageFilter)) &&
-        (string.IsNullOrEmpty(Search) || o.CustomerName.Contains(Search, StringComparison.OrdinalIgnoreCase)) &&
+        (string.IsNullOrWhiteSpace(Search) || MatchesSearch(o, Search.Trim())) &&
         (string.IsNullOrEmpty(BranchFilter) || string.Equals(o.BranchKey, BranchFilter, StringComparison.OrdinalIgnoreCase)) &&
         (string.IsNullOrEmpty(CategoryFilter) || o.Categories.Any(c => string.Equals(c, CategoryFilter, StringComparison.OrdinalIgnoreCase))) &&
         (string.IsNullOrEmpty(LocationFilter) ||
@@ -458,7 +464,7 @@
 
     async Task UpdateItemStage(FactoryOrder o, FactoryOrderItem item, string stage)
     {
-        if (_busy || item.OrderItemId <= 0) return;
+        if (_busy || item.OrderItemId <= 0) { _rowTick++; return; }
         _busy = true;
         try
         {
@@ -467,7 +473,7 @@
             Msg = $"Order #{o.OrderId} · {item.ProductName} → {item.CurrentStageLabel}."; IsErr = false;
         }
         catch (Exception ex) { Msg = ex.Message; IsErr = true; }
-        finally { _busy = false; }
+        finally { _busy = false; _rowTick++; }
     }
 
     async Task UpdateAllItemStages(FactoryOrder o, string stage)

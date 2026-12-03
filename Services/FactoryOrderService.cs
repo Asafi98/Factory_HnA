@@ -10,14 +10,18 @@ public class FactoryOrderService
     private readonly FactoryDbConnections _db;
     public FactoryOrderService(FactoryDbConnections db) => _db = db;
 
-    // 1 when order item `oi` is outsourced: its garment type is listed, or its name exactly
-    // matches a listed article name (case-insensitive). NULLs are folded so NOT(...) is safe.
+    // 1 when order item `oi` is outsourced: its garment type or exact name is listed in settings, or
+    // it is a stitching/OTM item for an outsourced garment in any spelling. In-house words win, so
+    // "Coat Collar Shirt" stays in-house. Keep the patterns in step with OutsourceRules in the POS.
     const string OutsourceMatchSql = @"IFNULL((
             IFNULL(oi.garment_type, '') IN (SELECT garment_type FROM outsource_settings
                                             WHERE is_active=1 AND garment_type IS NOT NULL)
             OR CONVERT(TRIM(IFNULL(oi.product_name, '')) USING utf8mb4) COLLATE utf8mb4_general_ci IN
                (SELECT CONVERT(TRIM(article_name) USING utf8mb4) COLLATE utf8mb4_general_ci
                 FROM outsource_articles WHERE is_active=1)
+            OR (LOWER(IFNULL(oi.product_name, '')) REGEXP '^ *([0-9]{4,6} +){0,1}(otm|order to make|make to order|stitching)([^a-z]|$)|(^|[^a-z])stitch(ing){0,1} *$'
+                AND LOWER(IFNULL(oi.product_name, '')) NOT REGEXP '(^|[^a-z])(kameez|qameez|shalwar|shirts{0,1}|kurta|kurti|jubba|ladies|lady|pajama|night suit|kids{0,1}|co-{0,1}[oa]rd|courd)([^a-z]|$)'
+                AND LOWER(IFNULL(oi.product_name, '')) REGEXP '(^|[^a-z])(pants{0,1}|trousers{0,1}|coats{0,1}|blazers{0,1}|jackets{0,1}|sherwanis{0,1}|wais{0,1}t{0,1} {0,1}coats{0,1}|(2|3|two|three)[)]{0,1}[ -]*(pcs{0,1}|pieces{0,1}))([^a-z]|$)')
         ), 0)";
 
     public async Task<List<FactoryOrder>> GetAllOrdersAsync()
@@ -59,7 +63,8 @@ public class FactoryOrderService
                 ON o.order_id = lsc.order_id
             WHERE o.order_status <> 'Cancelled'
               AND (i.invoice_id IS NULL OR i.is_void = 0)
-              AND (o.order_status <> 'Delivered' OR o.closed_at >= DATE_SUB(CURDATE(), INTERVAL 90 DAY))
+              AND (o.order_status <> 'Delivered'
+                   OR IFNULL(o.closed_at, o.created_at) >= DATE_SUB(CURDATE(), INTERVAL 90 DAY))
             ORDER BY o.created_at DESC")).ToList();
 
         if (orders.Any())
@@ -84,7 +89,7 @@ public class FactoryOrderService
                 FROM order_items oi
                 LEFT JOIN products p ON oi.pro_id = p.pro_id
                 WHERE oi.order_id IN @ids
-                  AND oi.item_status <> 'Cancelled'", new { ids })).ToList();
+                  AND IFNULL(oi.item_status, '') <> 'Cancelled'", new { ids })).ToList();
 
             // Outsourced lines live on the Outsourcing page only; an order made up
             // entirely of them leaves the in-house lists.
@@ -900,7 +905,7 @@ public class FactoryOrderService
             WHERE " + OutsourceMatchSql + @"
               AND o.order_status <> 'Cancelled'
               AND (i.invoice_id IS NULL OR i.is_void = 0)
-              AND oi.item_status <> 'Cancelled'
+              AND IFNULL(oi.item_status, '') <> 'Cancelled'
             ORDER BY o.created_at DESC")).ToList();
 
         if (orders.Any())
@@ -926,7 +931,7 @@ public class FactoryOrderService
                 LEFT JOIN products p ON oi.pro_id = p.pro_id
                 WHERE oi.order_id IN @ids
                   AND " + OutsourceMatchSql + @"
-                  AND oi.item_status <> 'Cancelled'", new { ids })).ToList();
+                  AND IFNULL(oi.item_status, '') <> 'Cancelled'", new { ids })).ToList();
 
             if (items.Any())
             {
